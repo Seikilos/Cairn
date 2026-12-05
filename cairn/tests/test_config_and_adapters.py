@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from cairn.dispatcher.config import DispatchConfig, WorkerConfig, validate_prompt_resources
 from cairn.dispatcher.workers.adapters.codex import CodexDriver
+from cairn.dispatcher.workers.adapters.openrouter import OpenRouterDriver
 from cairn.dispatcher.workers.adapters.pi import PiDriver
 
 from conftest import make_config
@@ -133,3 +134,62 @@ def test_codex_driver_execute_argv_passes_model_endpoint_and_prompt() -> None:
     assert "gpt-test" in argv
     assert 'model_providers.cairn.base_url="http://api/v1"' in argv
     assert argv[-2:] == ["--", "prompt"]
+
+
+def _openrouter_worker(env: dict[str, str]) -> WorkerConfig:
+    return WorkerConfig.model_validate(
+        {"name": "or-worker", "type": "openrouter", "task_types": ["explore"], "max_running": 1, "priority": 0, "env": env}
+    )
+
+
+def test_openrouter_driver_injects_openrouter_provider_with_default_base_url() -> None:
+    worker = _openrouter_worker(
+        {
+            "OPENROUTER_MODEL": "deepseek/deepseek-v4-flash",
+            "OPENROUTER_API_KEY": "sk-or-test",
+            "OPENROUTER_MODEL_CONTEXT_WINDOW": "1048576",
+        }
+    )
+
+    result = OpenRouterDriver().build_execute(worker, "prompt", None)
+    provider = json.loads(result.argv[5])["providers"]["cairn"]
+
+    assert provider["baseUrl"] == "https://openrouter.ai/api/v1"
+    assert provider["api"] == "openai-completions"
+    assert provider["apiKey"] == "sk-or-test"
+    assert provider["models"][0]["id"] == "deepseek/deepseek-v4-flash"
+    assert provider["models"][0]["contextWindow"] == 1048576
+    assert result.argv[result.argv.index("--model") + 1] == "deepseek/deepseek-v4-flash"
+    assert result.argv[-2:] == ["-p", "prompt"]
+
+    conclude = OpenRouterDriver().build_conclude(worker, "wrap up", "sess-1")
+    assert conclude[conclude.index("--session") + 1] == "sess-1"
+    assert conclude[-2:] == ["-p", "wrap up"]
+
+
+def test_openrouter_driver_honours_base_url_override() -> None:
+    worker = _openrouter_worker(
+        {"OPENROUTER_MODEL": "m", "OPENROUTER_API_KEY": "k", "OPENROUTER_BASE_URL": "http://proxy/api/v1/"}
+    )
+
+    provider = json.loads(OpenRouterDriver().build_execute(worker, "p", None).argv[5])["providers"]["cairn"]
+
+    assert provider["baseUrl"] == "http://proxy/api/v1"
+
+
+def test_openrouter_worker_requires_model_and_key_in_both_modes() -> None:
+    payload = make_config().model_dump()
+    payload["workers"] = [
+        {"name": "or", "type": "openrouter", "task_types": ["explore"], "max_running": 1, "priority": 0, "env": {}}
+    ]
+    with pytest.raises(ValidationError, match="missing env keys: OPENROUTER_MODEL, OPENROUTER_API_KEY"):
+        DispatchConfig.model_validate(payload)
+
+    payload["runtime"]["execution"] = "local"
+    with pytest.raises(ValidationError, match="missing env keys: OPENROUTER_MODEL, OPENROUTER_API_KEY"):
+        DispatchConfig.model_validate(payload)
+
+
+def test_openrouter_worker_rejects_invalid_context_window() -> None:
+    with pytest.raises(ValidationError, match="OPENROUTER_MODEL_CONTEXT_WINDOW must be an integer"):
+        _openrouter_worker({"OPENROUTER_MODEL": "m", "OPENROUTER_API_KEY": "k", "OPENROUTER_MODEL_CONTEXT_WINDOW": "big"})

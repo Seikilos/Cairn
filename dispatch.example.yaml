@@ -86,3 +86,16 @@ workers:
   #     PI_API_KEY: "sk-xxx"
   #     PI_PROVIDER_API: "openai-completions"
   #     PI_MODEL_CONTEXT_WINDOW: "262144"
+
+  # OpenRouter: one API key, many upstream models. Runs the pi agent against OpenRouter's
+  # OpenAI-compatible API. OPENROUTER_BASE_URL is optional (default https://openrouter.ai/api/v1).
+  # Model slugs are listed at https://openrouter.ai/models (pick one that supports tools).
+  # - name: "openrouter_deepseek-v4-flash"
+  #   type: "openrouter"
+  #   task_types: [bootstrap,reason,explore]
+  #   max_running: 2
+  #   priority: 1
+  #   env:
+  #     OPENROUTER_MODEL: "deepseek/deepseek-v4-flash"
+  #     OPENROUTER_API_KEY: "sk-or-xxx"
+  #     OPENROUTER_MODEL_CONTEXT_WINDOW: "1048576"

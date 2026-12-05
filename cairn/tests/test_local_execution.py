@@ -452,3 +452,22 @@ def test_explore_local_cli_rejection_releases_intent(tmp_path: Path, monkeypatch
     assert outcome == "rejected"
     assert client.concluded == []
     assert client.released == [("proj_001", "i001", "test-worker")]
+
+
+def test_openrouter_driver_injects_provider_in_local_mode_too() -> None:
+    assert get_driver("openrouter", "local") is get_driver("openrouter")
+    worker = WorkerConfig.model_validate(
+        {
+            "name": "or",
+            "type": "openrouter",
+            "task_types": ["explore"],
+            "max_running": 1,
+            "priority": 0,
+            "env": {"OPENROUTER_MODEL": "deepseek/deepseek-v4-flash", "OPENROUTER_API_KEY": "k"},
+        }
+    )
+    argv = get_driver("openrouter", "local").build_execute(worker, "PROMPT", None).argv
+
+    assert "PI_CODING_AGENT_DIR" in argv[2]
+    assert argv[argv.index("--provider") + 1] == "cairn"
+    assert get_driver("openrouter", "local").local_binary() == "pi"

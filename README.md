@@ -108,7 +108,7 @@ System architecture:
 
 Workers can also run directly on the dispatcher host instead of in per-project containers — **local mode**, no Docker required. See [Local mode](#local-mode-no-docker) below.
 
-Supported worker backends: **Claude Code**, **Codex**, and **Pi**.
+Supported worker backends: **Claude Code**, **Codex**, **Pi**, and **OpenRouter** (Pi preconfigured for OpenRouter's API, so any OpenRouter model such as `deepseek/deepseek-v4-flash` can run a worker from just a model slug and an API key).
 
 ## Results
 

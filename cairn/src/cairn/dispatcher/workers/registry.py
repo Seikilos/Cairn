@@ -1,16 +1,19 @@
 from __future__ import annotations
 
-from cairn.dispatcher.workers.adapters import ClaudeCodeDriver, CodexDriver, MockDriver, PiDriver
+from cairn.dispatcher.workers.adapters import ClaudeCodeDriver, CodexDriver, MockDriver, OpenRouterDriver, PiDriver
 from cairn.dispatcher.workers.base import WorkerDriver
 
 
 _CLAUDE = ClaudeCodeDriver()
 _MOCK = MockDriver()
+# OpenRouter always injects its provider config, so one instance serves both modes.
+_OPENROUTER = OpenRouterDriver()
 
 DRIVERS: dict[str, WorkerDriver] = {
     "claudecode": _CLAUDE,
     "codex": CodexDriver(),
     "pi": PiDriver(),
+    "openrouter": _OPENROUTER,
     "mock": _MOCK,
 }
 
@@ -20,6 +23,7 @@ LOCAL_DRIVERS: dict[str, WorkerDriver] = {
     "claudecode": _CLAUDE,
     "codex": CodexDriver(local=True),
     "pi": PiDriver(local=True),
+    "openrouter": _OPENROUTER,
     "mock": _MOCK,
 }
 

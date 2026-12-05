@@ -7,6 +7,7 @@ from cairn.dispatcher.runtime.startup_healthcheck import run_startup_healthcheck
 from cairn.dispatcher.workers.adapters.claudecode import ClaudeCodeDriver
 from cairn.dispatcher.workers.adapters.codex import CodexDriver
 from cairn.dispatcher.workers.adapters.mock import MockDriver
+from cairn.dispatcher.workers.adapters.openrouter import OpenRouterDriver
 from cairn.dispatcher.workers.adapters.pi import PiDriver
 from cairn.dispatcher.workers.health import http_ping, proxies_from_env
 
@@ -174,3 +175,14 @@ def test_run_startup_healthchecks_reports_each_worker() -> None:
 
     assert results["ok-worker"].ok
     assert not results["fail-worker"].ok
+
+def test_openrouter_check_health_hits_openrouter_chat_completions(monkeypatch) -> None:
+    captured = _capture_post(monkeypatch, _Resp(200))
+    worker = _worker("openrouter", {"OPENROUTER_MODEL": "deepseek/deepseek-v4-flash", "OPENROUTER_API_KEY": "sk-or"})
+
+    result = OpenRouterDriver().check_health(worker, timeout=5)
+
+    assert result.ok
+    assert captured["url"] == "https://openrouter.ai/api/v1/chat/completions"
+    assert captured["headers"]["Authorization"] == "Bearer sk-or"
+    assert captured["json"]["model"] == "deepseek/deepseek-v4-flash"
