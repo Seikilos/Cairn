@@ -15,8 +15,9 @@ class OpenRouterDriver(PiDriver):
 
     type_name = "openrouter"
 
-    def __init__(self) -> None:
-        super().__init__(local=False)
+    @property
+    def uses_host_config(self) -> bool:
+        return False
 
     def provider_settings(self, worker: WorkerConfig) -> PiProviderSettings:
         env = worker.env

@@ -28,6 +28,19 @@ class PiDriver(WorkerDriver):
     def local_binary(self) -> str | None:
         return "pi"
 
+    @property
+    def uses_host_config(self) -> bool:
+        """True when pi should run with its own host configuration instead of an injected
+        cairn provider. Plain pi does so in local mode; provider-specific subclasses never do."""
+        return self.local
+
+    @property
+    def _shell_flag(self) -> str:
+        # Local mode must not use a login shell: `sh -l` re-sources /etc/profile, which resets
+        # PATH and drops user install dirs (nvm, volta, npm prefix...), so `pi` is not found
+        # even though the dispatcher found it on its own PATH at startup.
+        return "-c" if self.local else "-lc"
+
     def provider_settings(self, worker: WorkerConfig) -> PiProviderSettings:
         """Map the worker's env to the provider pi is configured with. Subclasses that wrap
         pi for a specific provider (e.g. OpenRouter) override this."""
@@ -77,7 +90,7 @@ class PiDriver(WorkerDriver):
         return f"POST {settings.base_url} (api={settings.api}, model={settings.model})"
 
     def build_execute(self, worker: WorkerConfig, prompt: str, session: str | None) -> DriverResult:
-        if self.local:
+        if self.uses_host_config:
             return DriverResult(argv=self._local_argv(worker, prompt, session), session=session)
         argv = [
             "--provider",
@@ -95,7 +108,7 @@ class PiDriver(WorkerDriver):
         return DriverResult(argv=self._wrap_with_models(worker, argv), session=session)
 
     def build_conclude(self, worker: WorkerConfig, prompt: str, session: str) -> list[str]:
-        if self.local:
+        if self.uses_host_config:
             return self._local_argv(worker, prompt, session)
         argv = [
             "--provider",
@@ -134,7 +147,7 @@ class PiDriver(WorkerDriver):
             pi_argv.extend(["--session", session])
         pi_argv.extend(["-p", prompt])
         script = 'sdir="$1"\nshift\nmkdir -p "$sdir"\nexec pi "$@"\n'
-        return ["/bin/sh", "-lc", script, "--", session_dir, *pi_argv]
+        return ["/bin/sh", self._shell_flag, script, "--", session_dir, *pi_argv]
 
     def extract_session(self, session: str | None, stdout: str, stderr: str) -> str | None:
         if session:
@@ -199,7 +212,7 @@ class PiDriver(WorkerDriver):
             argv.extend(["--tools", "read,write,edit,bash,grep,find,ls"])
         return [
             "/bin/sh",
-            "-lc",
+            self._shell_flag,
             script,
             "--",
             self._agent_dir(worker),

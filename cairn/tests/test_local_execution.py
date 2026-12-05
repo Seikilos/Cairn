@@ -335,6 +335,7 @@ def test_pi_local_driver_omits_models_json_and_provider() -> None:
     argv = PiDriver(local=True).build_execute(worker, "PROMPT", None).argv
 
     assert argv[0] == "/bin/sh"
+    assert argv[1] == "-c"  # not a login shell: that would reset PATH
     assert "exec pi" in argv[2]
     assert "--provider" not in argv
     assert "--model" not in argv
@@ -455,7 +456,6 @@ def test_explore_local_cli_rejection_releases_intent(tmp_path: Path, monkeypatch
 
 
 def test_openrouter_driver_injects_provider_in_local_mode_too() -> None:
-    assert get_driver("openrouter", "local") is get_driver("openrouter")
     worker = WorkerConfig.model_validate(
         {
             "name": "or",
@@ -468,6 +468,21 @@ def test_openrouter_driver_injects_provider_in_local_mode_too() -> None:
     )
     argv = get_driver("openrouter", "local").build_execute(worker, "PROMPT", None).argv
 
+    assert argv[1] == "-c"
     assert "PI_CODING_AGENT_DIR" in argv[2]
     assert argv[argv.index("--provider") + 1] == "cairn"
     assert get_driver("openrouter", "local").local_binary() == "pi"
+
+
+def test_local_pi_finds_cli_on_user_path_not_in_login_profile(tmp_path: Path, monkeypatch) -> None:
+    # Regression: `sh -lc` re-sourced /etc/profile, dropping user PATH entries -> "pi: not found".
+    import subprocess
+
+    _install_fake_cli(tmp_path, monkeypatch, "pi", 'echo "fake pi ran"')
+    argv = PiDriver(local=True).build_execute(_bare_worker("pi"), "PROMPT", None).argv
+    argv[4] = str(tmp_path / "sessions")  # keep the session dir inside tmp
+
+    completed = subprocess.run(argv, capture_output=True, text=True, env=os.environ.copy())
+
+    assert completed.returncode == 0, completed.stderr
+    assert "fake pi ran" in completed.stdout
