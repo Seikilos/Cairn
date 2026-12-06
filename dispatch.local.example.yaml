@@ -69,3 +69,14 @@ workers:
   #   task_types: [reason]
   #   max_running: 1
   #   priority: 2
+
+  # OpenRouter is the exception to "no API keys": a host pi has no OpenRouter config, so
+  # this worker always needs OPENROUTER_MODEL and OPENROUTER_API_KEY (requires `pi` on PATH).
+  # - name: "local-openrouter"
+  #   type: "openrouter"
+  #   task_types: [explore]
+  #   max_running: 1
+  #   priority: 3
+  #   env:
+  #     OPENROUTER_MODEL: "deepseek/deepseek-v4-flash"
+  #     OPENROUTER_API_KEY: "sk-or-xxx"

@@ -2,11 +2,21 @@ from __future__ import annotations
 
 import json
 from pathlib import PurePosixPath
+from dataclasses import dataclass
 from typing import Any
 
 from cairn.dispatcher.config import WorkerConfig
 from cairn.dispatcher.workers.base import DriverResult, WorkerDriver
 from cairn.dispatcher.workers.health import HealthResult, http_ping, proxies_from_env
+
+
+@dataclass(slots=True, frozen=True)
+class PiProviderSettings:
+    model: str
+    base_url: str
+    api: str
+    api_key: str
+    context_window: str | None = None
 
 
 class PiDriver(WorkerDriver):
@@ -18,13 +28,38 @@ class PiDriver(WorkerDriver):
     def local_binary(self) -> str | None:
         return "pi"
 
-    def check_health(self, worker: WorkerConfig, *, timeout: float) -> HealthResult:
+    @property
+    def uses_host_config(self) -> bool:
+        """True when pi should run with its own host configuration instead of an injected
+        cairn provider. Plain pi does so in local mode; provider-specific subclasses never do."""
+        return self.local
+
+    @property
+    def _shell_flag(self) -> str:
+        # Local mode must not use a login shell: `sh -l` re-sources /etc/profile, which resets
+        # PATH and drops user install dirs (nvm, volta, npm prefix...), so `pi` is not found
+        # even though the dispatcher found it on its own PATH at startup.
+        return "-c" if self.local else "-lc"
+
+    def provider_settings(self, worker: WorkerConfig) -> PiProviderSettings:
+        """Map the worker's env to the provider pi is configured with. Subclasses that wrap
+        pi for a specific provider (e.g. OpenRouter) override this."""
         env = worker.env
-        base = env["PI_BASE_URL"].rstrip("/")
-        model = env["PI_MODEL"]
-        api = env["PI_PROVIDER_API"]
-        proxies = proxies_from_env(env)
-        headers = {"Authorization": f"Bearer {env['PI_API_KEY']}", "content-type": "application/json"}
+        return PiProviderSettings(
+            model=env["PI_MODEL"],
+            base_url=env["PI_BASE_URL"],
+            api=env["PI_PROVIDER_API"],
+            api_key=env["PI_API_KEY"],
+            context_window=env.get("PI_MODEL_CONTEXT_WINDOW"),
+        )
+
+    def check_health(self, worker: WorkerConfig, *, timeout: float) -> HealthResult:
+        settings = self.provider_settings(worker)
+        base = settings.base_url.rstrip("/")
+        model = settings.model
+        api = settings.api
+        proxies = proxies_from_env(worker.env)
+        headers = {"Authorization": f"Bearer {settings.api_key}", "content-type": "application/json"}
         if "anthropic" in api:
             return http_ping(
                 f"{base}/v1/messages",
@@ -51,18 +86,17 @@ class PiDriver(WorkerDriver):
         )
 
     def describe_health(self, worker: WorkerConfig) -> str:
-        env = worker.env
-        return f"POST {env['PI_BASE_URL']} (api={env['PI_PROVIDER_API']}, model={env['PI_MODEL']})"
+        settings = self.provider_settings(worker)
+        return f"POST {settings.base_url} (api={settings.api}, model={settings.model})"
 
     def build_execute(self, worker: WorkerConfig, prompt: str, session: str | None) -> DriverResult:
-        if self.local:
+        if self.uses_host_config:
             return DriverResult(argv=self._local_argv(worker, prompt, session), session=session)
-        env = worker.env
         argv = [
             "--provider",
             "cairn",
             "--model",
-            env["PI_MODEL"],
+            self.provider_settings(worker).model,
             "--mode",
             "json",
             "--session-dir",
@@ -74,14 +108,13 @@ class PiDriver(WorkerDriver):
         return DriverResult(argv=self._wrap_with_models(worker, argv), session=session)
 
     def build_conclude(self, worker: WorkerConfig, prompt: str, session: str) -> list[str]:
-        if self.local:
+        if self.uses_host_config:
             return self._local_argv(worker, prompt, session)
-        env = worker.env
         argv = [
             "--provider",
             "cairn",
             "--model",
-            env["PI_MODEL"],
+            self.provider_settings(worker).model,
             "--mode",
             "json",
             "--session-dir",
@@ -114,7 +147,7 @@ class PiDriver(WorkerDriver):
             pi_argv.extend(["--session", session])
         pi_argv.extend(["-p", prompt])
         script = 'sdir="$1"\nshift\nmkdir -p "$sdir"\nexec pi "$@"\n'
-        return ["/bin/sh", "-lc", script, "--", session_dir, *pi_argv]
+        return ["/bin/sh", self._shell_flag, script, "--", session_dir, *pi_argv]
 
     def extract_session(self, session: str | None, stdout: str, stderr: str) -> str | None:
         if session:
@@ -179,7 +212,7 @@ class PiDriver(WorkerDriver):
             argv.extend(["--tools", "read,write,edit,bash,grep,find,ls"])
         return [
             "/bin/sh",
-            "-lc",
+            self._shell_flag,
             script,
             "--",
             self._agent_dir(worker),
@@ -211,21 +244,19 @@ class PiDriver(WorkerDriver):
                 events.append(payload)
         return events
 
-    @staticmethod
-    def _models_json(worker: WorkerConfig) -> str:
-        env = worker.env
+    def _models_json(self, worker: WorkerConfig) -> str:
+        settings = self.provider_settings(worker)
         model: dict[str, Any] = {
-            "id": env["PI_MODEL"],
-            "name": env["PI_MODEL"],
+            "id": settings.model,
+            "name": settings.model,
         }
-        context_window = env.get("PI_MODEL_CONTEXT_WINDOW")
-        if context_window:
-            model["contextWindow"] = int(context_window)
+        if settings.context_window:
+            model["contextWindow"] = int(settings.context_window)
 
         provider: dict[str, Any] = {
-            "baseUrl": env["PI_BASE_URL"],
-            "api": env["PI_PROVIDER_API"],
-            "apiKey": env["PI_API_KEY"],
+            "baseUrl": settings.base_url,
+            "api": settings.api,
+            "apiKey": settings.api_key,
             "models": [model],
         }
         payload = {"providers": {"cairn": provider}}

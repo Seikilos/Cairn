@@ -662,7 +662,7 @@ Dispatcher 固定从 `stdout` 取全文作为模型正文输出。
 - API key 有效
 - model 可调用
 
-driver 按各自 provider 的协议构造请求：`claudecode` 打 `{base}/v1/messages`，`codex` 打 `{base}/responses`，`pi` 按 `PI_PROVIDER_API` 选择 `/chat/completions`、`/responses` 或 `/v1/messages`。请求会带上 worker 环境里的 `http(s)_proxy`，从而与 worker 实际出网路径一致。
+driver 按各自 provider 的协议构造请求：`claudecode` 打 `{base}/v1/messages`，`codex` 打 `{base}/responses`，`pi` 按 `PI_PROVIDER_API` 选择 `/chat/completions`、`/responses` 或 `/v1/messages`，`openrouter` 打 `{OPENROUTER_BASE_URL}/chat/completions`（默认 `https://openrouter.ai/api/v1`）。请求会带上 worker 环境里的 `http(s)_proxy`，从而与 worker 实际出网路径一致。
 
 执行规则：
 

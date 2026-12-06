@@ -108,7 +108,7 @@ System architecture:
 
 Workers can also run directly on the dispatcher host instead of in per-project containers — **local mode**, no Docker required. See [Local mode](#local-mode-no-docker) below.
 
-Supported worker backends: **Claude Code**, **Codex**, and **Pi**.
+Supported worker backends: **Claude Code**, **Codex**, **Pi**, and **OpenRouter** (Pi preconfigured for OpenRouter's API, so any OpenRouter model such as `deepseek/deepseek-v4-flash` can run a worker from just a model slug and an API key).
 
 ## Results
 
@@ -193,6 +193,44 @@ uv run --project cairn cairn dispatch --config dispatch.yaml
 ```
 
 Local mode is selected by `runtime.execution: local` (see `dispatch.local.example.yaml`). On startup the dispatcher checks each configured worker CLI is installed and runnable, and reminds you they must already be logged in. Each project gets an isolated working directory under `local.workspace_root` (default: the dispatcher's current directory). Run the dispatcher directly on the host — not inside Docker — since the agents run with your user's permissions and no sandbox.
+
+### OpenRouter worker
+
+The `openrouter` worker type runs any model available on [OpenRouter](https://openrouter.ai/models) — for example `deepseek/deepseek-v4-flash` — with one OpenRouter API key. Under the hood it drives the `pi` agent against OpenRouter's OpenAI-compatible API, so you only provide a model slug and a key.
+
+1. Create an API key at [openrouter.ai/keys](https://openrouter.ai/keys).
+2. Pick a model slug from [openrouter.ai/models](https://openrouter.ai/models). Choose one that supports **tool calling** — the agent needs tools to run commands.
+3. Add a worker to `dispatch.yaml`:
+
+```yaml
+workers:
+  - name: "openrouter_deepseek-v4-flash"
+    type: "openrouter"
+    task_types: [bootstrap, reason, explore]
+    max_running: 2
+    priority: 0
+    env:
+      OPENROUTER_MODEL: "deepseek/deepseek-v4-flash"        # required: OpenRouter model slug
+      OPENROUTER_API_KEY: "sk-or-xxx"                        # required
+      OPENROUTER_MODEL_CONTEXT_WINDOW: "1048576"             # optional: model context size in tokens
+      # OPENROUTER_BASE_URL: "https://openrouter.ai/api/v1"  # optional: this is the default
+```
+
+4. Verify the key and model, then start the dispatcher as usual:
+
+```bash
+uv run --project cairn cairn dispatch --config dispatch.yaml --startup-healthcheck-only
+uv run --project cairn cairn dispatch --config dispatch.yaml
+```
+
+The health check sends a tiny request to `{OPENROUTER_BASE_URL}/chat/completions` from the dispatcher itself; a `401` means the key is wrong, a `400`/`404` usually means the model slug is wrong.
+
+**Where `pi` comes from:**
+
+- **Container mode** — nothing to install; the worker image already ships `pi`.
+- **Local mode** — `pi` must be installed and on the dispatcher's `PATH` (`npm install -g @mariozechner/pi-coding-agent`). Unlike the other local workers, `openrouter` still needs `OPENROUTER_MODEL` and `OPENROUTER_API_KEY` in its `env`, because a host `pi` has no OpenRouter configuration of its own; the worker injects it on every run. You do not need to configure `pi` itself.
+
+You can mix OpenRouter workers with Claude Code / Codex / Pi workers; `priority` (lower first) and `max_running` control which worker picks up each task.
 
 ### Tests
 

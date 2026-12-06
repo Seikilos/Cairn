@@ -11,11 +11,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 
 TaskType = Literal["reason", "explore", "bootstrap"]
-WorkerType = Literal["claudecode", "codex", "pi", "mock"]
+WorkerType = Literal["claudecode", "codex", "pi", "openrouter", "mock"]
 CompletedAction = Literal["remove", "stop"]
 WorkerHealthcheckMode = Literal["startup_and_task", "startup_only", "disabled"]
 ExecutionMode = Literal["container", "local"]
 LocalCompletedAction = Literal["keep", "remove"]
+
+OPENROUTER_DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
 
 WORKER_ENV_KEYS: dict[WorkerType, tuple[str, ...]] = {
     "claudecode": (
@@ -34,8 +36,17 @@ WORKER_ENV_KEYS: dict[WorkerType, tuple[str, ...]] = {
         "PI_API_KEY",
         "PI_PROVIDER_API",
     ),
+    # OPENROUTER_BASE_URL is optional and defaults to OPENROUTER_DEFAULT_BASE_URL.
+    "openrouter": (
+        "OPENROUTER_MODEL",
+        "OPENROUTER_API_KEY",
+    ),
     "mock": (),
 }
+
+# Worker types that need their LLM env keys even in local mode, because the host CLI has
+# no config for the provider the worker targets.
+ALWAYS_REQUIRE_ENV_TYPES: frozenset[str] = frozenset({"openrouter"})
 
 DEFAULT_PROMPT_REQUIRED_TOKENS: dict[str, tuple[str, ...]] = {
     "reason.md": ("{graph_yaml}", "{fact_ids}", "{open_intents}", "{max_intents}"),
@@ -199,6 +210,8 @@ class WorkerConfig(BaseModel):
         # The checks below are mode-independent and always apply.
         if self.type == "pi":
             _validate_optional_positive_int_env(self.name, self.env, "PI_MODEL_CONTEXT_WINDOW")
+        if self.type == "openrouter":
+            _validate_optional_positive_int_env(self.name, self.env, "OPENROUTER_MODEL_CONTEXT_WINDOW")
         if self.type == "mock":
             resolve_mock_behavior(self.name, self.env)
         return self
@@ -261,14 +274,16 @@ class DispatchConfig(BaseModel):
         if self.runtime.execution == "container":
             if self.container is None:
                 raise ValueError("container config is required when runtime.execution is container")
-            for worker in self.workers:
-                required = WORKER_ENV_KEYS[worker.type]
-                missing = [key for key in required if not worker.env.get(key)]
-                if missing:
-                    raise ValueError(f"worker {worker.name} missing env keys: {', '.join(missing)}")
-        else:  # local: workers reuse the host CLI config, so no LLM env keys are required
-            if self.local is None:
-                self.local = LocalConfig()
+        elif self.local is None:
+            self.local = LocalConfig()
+        for worker in self.workers:
+            # Local workers usually reuse the host CLI config, so their LLM env keys are optional.
+            if self.runtime.execution == "local" and worker.type not in ALWAYS_REQUIRE_ENV_TYPES:
+                continue
+            required = WORKER_ENV_KEYS[worker.type]
+            missing = [key for key in required if not worker.env.get(key)]
+            if missing:
+                raise ValueError(f"worker {worker.name} missing env keys: {', '.join(missing)}")
         return self
 
     @classmethod
